@@ -14,7 +14,7 @@ Detect contract regressions deterministically across OpenAPI 3.x and Swagger 2.0
 
 1. **Load Rules & Run Deterministic Diff**
    - Load [breaking-change-rules.md](./references/breaking-change-rules.md).
-   - Run `diff_openapi_git` (against `baseRef`, e.g., `origin/main` or `HEAD`) or `diff_openapi_specs` via `dev-openapi-diff-tools` (or `node <plugin-tools>/cli.mjs git-diff` / `diff`).
+   - Run `diff_openapi_git` (`{ rootDir, specPath, baseRef }`, e.g., `origin/main` or `HEAD`) or `diff_openapi_specs` (`{ baseFilePath, headFilePath }`) / `parse_openapi_spec` (`{ filePath }`) via `dev-openapi-diff-tools` (or `node <plugin-tools>/cli.mjs git-diff` / `diff`). Always pass explicit path arguments.
 
 2. **Cross-Check Against Implementation & Consumers**
    - Verify whether any flagged `breaking` item is actually covered by a new versioned path or intentional deprecation.

@@ -13,7 +13,8 @@ Rapidly map an unfamiliar repository into a clear, verified mental model backed 
 ## Steps
 
 1. **Collect Automated Structural Overview**
-   - Call `map_architecture_overview`, `extract_api_endpoints`, and `analyze_module_dependencies` via the `dev-architect-tools` MCP server (or run `node <plugin-tools>/cli.mjs overview .`, `endpoints .`, and `deps .`).
+   - Call `map_architecture_overview` (`{ rootDir, maxDepth }`), `extract_api_endpoints` (`{ rootDir, maxEndpoints }`), and `analyze_module_dependencies` (`{ rootDir, maxFiles }`) via the `dev-architect-tools` MCP server. Always pass `rootDir` explicitly.
+   - If `analyze_module_dependencies` or any MCP tool is disabled/unavailable in your client, run the CLI fallback: `node <plugin-tools>/cli.mjs overview .`, `endpoints .`, and `deps .`.
    - Read the root build manifest(s) (`pom.xml`, `*.csproj`, `go.mod`, `composer.json`, `package.json`, `pyproject.toml`) and container/infra files (`Dockerfile`, `docker-compose*`) to understand runtime dependencies.
 
 2. **Load Mapping Checklist & Inspect Core Paths**

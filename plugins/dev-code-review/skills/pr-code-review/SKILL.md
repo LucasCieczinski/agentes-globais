@@ -14,7 +14,7 @@ Run a structured, high-signal code review tailored to the repository's real tech
 ## Steps
 
 1. **Detect Stack & Scope**
-   - Call `detect_project_stack` and `git_diff_summary` if the `dev-code-review-tools` MCP tools are available.
+   - Call `detect_project_stack` (`{ rootDir }`) and `git_diff_summary` (`{ rootDir, baseRef, stagedOnly }`) if the `dev-code-review-tools` MCP tools are available. Always pass `rootDir` explicitly.
    - Otherwise, run `node <plugin-tools>/cli.mjs stack .` and `node <plugin-tools>/cli.mjs diff .` (or inspect project manifests and `git diff` / `git status`).
    - Identify what changed, whether tests are missing (`missingTestAlert`), and which risk categories were touched (`securitySensitive`, `persistenceAndMigrations`, `apiBoundary`, `concurrencyAndAsync`).
 

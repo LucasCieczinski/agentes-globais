@@ -117,6 +117,26 @@ function applyWhitespaceHygiene(filePath) {
   return false;
 }
 
+function findNearestLocalPrettier(filePath, workspaceRoot) {
+  const binName = process.platform === "win32" ? "prettier.cmd" : "prettier";
+  const absRoot = path.resolve(workspaceRoot);
+  let cur = path.dirname(path.resolve(filePath));
+
+  while (true) {
+    const candidate = path.join(cur, "node_modules", ".bin", binName);
+    if (fs.existsSync(candidate)) {
+      return { bin: candidate, pkgRoot: cur };
+    }
+    if (cur === absRoot) break;
+    const parent = path.dirname(cur);
+    if (parent === cur) break;
+    const rel = path.relative(absRoot, parent);
+    if (rel.startsWith("..") || path.isAbsolute(rel)) break;
+    cur = parent;
+  }
+  return null;
+}
+
 function runOptionalFormatter(filePath, ext, workspaceRoot) {
   try {
     if (ext === ".go") {
@@ -128,14 +148,21 @@ function runOptionalFormatter(filePath, ext, workspaceRoot) {
       return;
     }
     if (PRETTIER_EXTS.has(ext)) {
-      const binName = process.platform === "win32" ? "prettier.cmd" : "prettier";
-      const localPrettier = path.join(workspaceRoot, "node_modules", ".bin", binName);
-      if (fs.existsSync(localPrettier)) {
-        execFileSync(localPrettier, ["--write", "--log-level", "silent", filePath], {
-          cwd: workspaceRoot,
-          stdio: "pipe",
-          timeout: 5000,
-        });
+      const localPrettier = findNearestLocalPrettier(filePath, workspaceRoot);
+      if (localPrettier) {
+        if (process.platform === "win32" && localPrettier.bin.toLowerCase().endsWith(".cmd")) {
+          execFileSync(
+            "cmd.exe",
+            ["/c", localPrettier.bin, "--write", "--log-level", "silent", filePath],
+            { cwd: localPrettier.pkgRoot, stdio: "pipe", timeout: 5000 }
+          );
+        } else {
+          execFileSync(localPrettier.bin, ["--write", "--log-level", "silent", filePath], {
+            cwd: localPrettier.pkgRoot,
+            stdio: "pipe",
+            timeout: 5000,
+          });
+        }
       }
     }
   } catch (err) {

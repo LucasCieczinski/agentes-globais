@@ -13,8 +13,8 @@ Design safe, backward-compatible database and API/event changes for live product
 ## Steps
 
 1. **Inspect Current Schemas & Exposed Contracts**
-   - Call `extract_api_endpoints` (or `node <plugin-tools>/cli.mjs endpoints .`) and inspect existing DB migrations, ORM entities, OpenAPI/Proto/event schemas, and consumers.
-   - Identify every running reader/writer (`API instances`, `background workers`, `BI/ETL jobs`, `external webhook/event consumers`).
+   - Call `extract_api_endpoints` (`{ rootDir }`, or `node <plugin-tools>/cli.mjs endpoints .`) and inspect existing DB migrations, ORM entities, OpenAPI/Proto/event schemas, and consumers. Always pass `rootDir` explicitly.
+   - Identify every running reader/writer (`API instances`, `background workers`, `BI/ETL jobs`, `external webhook/event consumers`), and preserve established legacy `/api/v1` error envelopes unless planning an explicit versioned migration to RFC 9457.
 
 2. **Load Relevant Standards**
    - For database schema or data migrations: load [zero-downtime-migrations.md](./references/zero-downtime-migrations.md).

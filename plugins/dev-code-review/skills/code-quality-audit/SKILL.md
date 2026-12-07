@@ -13,7 +13,7 @@ Evaluate a codebase or module holistically for production reliability, scalabili
 ## Steps
 
 1. **Profile the Repository & Architecture**
-   - Call `detect_project_stack` (or `node <plugin-tools>/cli.mjs stack .`) to identify languages, frameworks, ORMs, migration tools, and test frameworks.
+   - Call `detect_project_stack` (`{ rootDir }`, or `node <plugin-tools>/cli.mjs stack .`) to identify languages, frameworks, ORMs, migration tools, and test frameworks. Always pass `rootDir` explicitly.
    - Read entrypoints (controllers, handlers, workers), domain services, persistence repositories, and configuration/DI wiring to understand runtime boundaries.
 
 2. **Load Reliability Reference & Inspect Key Pillars**

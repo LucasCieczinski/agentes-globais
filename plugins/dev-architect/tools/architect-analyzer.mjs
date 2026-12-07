@@ -75,7 +75,7 @@ function readTextSafe(filePath, maxBytes = MAX_READ_BYTES) {
   }
 }
 
-function walkFilesBounded(rootDir, { maxDepth = 5, maxFiles = 2500 } = {}) {
+function walkFilesBounded(rootDir, { maxDepth = 12, maxFiles = 3000 } = {}) {
   const files = [];
   const queue = [{ dir: rootDir, depth: 0 }];
 
@@ -128,19 +128,28 @@ function inferDirectoryRole(dirRelPath) {
   return "general";
 }
 
-function isRuntimeEntrypoint(relPath) {
+function isRuntimeEntrypoint(relPath, absFile) {
   const posix = toPosix(relPath);
   const base = path.basename(posix);
-  return (
+  if (
     /^(Program|Startup)\.cs$/i.test(base) ||
     /Application\.(java|kt)$/.test(base) ||
     /(^|\/)cmd\/[^/]+\/main\.go$/.test(posix) ||
     posix === "main.go" ||
-    /^routes\/[^/]+\.php$/.test(posix) ||
-    posix === "public/index.php" ||
-    /^src\/(main|index|server|app)\.(ts|tsx|js|mjs)$/.test(posix) ||
-    /^(app|main|manage|wsgi|asgi)\.py$/.test(posix)
-  );
+    /(^|\/)routes\/[^/]+\.php$/.test(posix) ||
+    /(^|\/)public\/index\.php$/.test(posix) ||
+    /(^|\/)src\/(main|index|server|app)\.(ts|tsx|js|mjs)$/.test(posix) ||
+    /(^|\/)(app|main|manage|wsgi|asgi)\.py$/.test(posix)
+  ) {
+    return true;
+  }
+  if ((base.endsWith(".java") || base.endsWith(".kt")) && absFile) {
+    const content = readTextSafe(absFile, 32 * 1024);
+    if (content && /@SpringBootApplication\b/.test(content)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -153,15 +162,19 @@ export function mapArchitectureOverview({ rootDir: rootDirInput = ".", maxDepth 
     throw new Error(`Directory not found: ${rootDir}`);
   }
 
-  const boundedWalkDepth = Math.min(Math.max(Number(maxDepth) || 3, 1), 6) + 2;
-  const files = walkFilesBounded(rootDir, { maxDepth: boundedWalkDepth, maxFiles: 2500 });
+  const walkDepth = Math.max(12, Math.min(Number(maxDepth) || 3, 16));
+  const files = walkFilesBounded(rootDir, { maxDepth: walkDepth, maxFiles: 3000 });
   const relFiles = files.map((f) => toPosix(path.relative(rootDir, f)));
 
   const dirCounts = new Map();
+  const allDirSegmentsLower = new Set();
+  const manifestDirs = new Set();
   const entrypoints = [];
   const contractArtifacts = [];
 
-  for (const rel of relFiles) {
+  for (let idx = 0; idx < relFiles.length; idx += 1) {
+    const rel = relFiles[idx];
+    const abs = files[idx];
     const parts = rel.split("/");
     if (parts.length > 1) {
       const top = parts[0];
@@ -170,10 +183,26 @@ export function mapArchitectureOverview({ rootDir: rootDirInput = ".", maxDepth 
       if (CONTAINER_DIRS.has(top.toLowerCase()) && parts.length > 2) {
         const sub = `${parts[0]}/${parts[1]}`;
         dirCounts.set(sub, (dirCounts.get(sub) || 0) + 1);
+      } else if (parts.length > 2) {
+        const sub = `${parts[0]}/${parts[1]}`;
+        dirCounts.set(sub, (dirCounts.get(sub) || 0) + 1);
+      }
+
+      for (const seg of parts.slice(0, -1)) {
+        allDirSegmentsLower.add(seg.toLowerCase());
+      }
+
+      if (
+        /^(pom\.xml|build\.gradle(\.kts)?|package\.json|go\.mod|composer\.json|Cargo\.toml|pyproject\.toml)$/i.test(
+          parts[parts.length - 1]
+        ) ||
+        /\.csproj$/i.test(parts[parts.length - 1])
+      ) {
+        manifestDirs.add(parts[0]);
       }
     }
 
-    if (isRuntimeEntrypoint(rel)) {
+    if (isRuntimeEntrypoint(rel, abs)) {
       entrypoints.push(rel);
     }
 
@@ -198,22 +227,39 @@ export function mapArchitectureOverview({ rootDir: rootDirInput = ".", maxDepth 
     }));
 
   const rolesPresent = new Set(directories.map((d) => d.role));
-  const dirNamesLower = new Set(directories.map((d) => path.basename(d.path).toLowerCase()));
   const styleHints = [];
 
-  if (dirNamesLower.has("domain") && dirNamesLower.has("infrastructure")) {
+  if (manifestDirs.size >= 2) {
+    styleHints.push("monorepo");
+  }
+  if (
+    allDirSegmentsLower.has("domain") &&
+    (allDirSegmentsLower.has("infrastructure") ||
+      allDirSegmentsLower.has("adapter") ||
+      allDirSegmentsLower.has("adapters") ||
+      allDirSegmentsLower.has("application"))
+  ) {
     styleHints.push("clean-hexagonal");
   }
-  if (dirNamesLower.has("controllers") && (dirNamesLower.has("services") || dirNamesLower.has("repositories"))) {
+  if (
+    (allDirSegmentsLower.has("controllers") || allDirSegmentsLower.has("controller")) &&
+    (allDirSegmentsLower.has("services") ||
+      allDirSegmentsLower.has("service") ||
+      allDirSegmentsLower.has("repositories") ||
+      allDirSegmentsLower.has("repository"))
+  ) {
     styleHints.push("layered");
   }
-  if (dirNamesLower.has("modules") || dirNamesLower.has("plugins")) {
+  if (allDirSegmentsLower.has("modules") || allDirSegmentsLower.has("plugins")) {
     styleHints.push("modular-monolith");
   }
-  if (dirNamesLower.has("cmd") && dirNamesLower.has("internal")) {
+  if (allDirSegmentsLower.has("cmd") && allDirSegmentsLower.has("internal")) {
     styleHints.push("go-standard-layout");
   }
-  if (dirNamesLower.has("services") && directories.filter((d) => d.path.startsWith("services/")).length >= 2) {
+  if (
+    allDirSegmentsLower.has("services") &&
+    directories.filter((d) => d.path.startsWith("services/")).length >= 2
+  ) {
     styleHints.push("multi-service");
   }
   if (styleHints.length === 0 && rolesPresent.size > 0) {
@@ -244,6 +290,56 @@ function lineNumberAt(content, index) {
   return content.slice(0, index).split(/\r?\n/).length;
 }
 
+function collectJavaStringConstants(files, rootDir) {
+  const constants = new Map();
+  for (const absFile of files) {
+    const ext = path.extname(absFile).toLowerCase();
+    if (ext !== ".java" && ext !== ".kt") continue;
+    const rel = toPosix(path.relative(rootDir, absFile));
+    if (TEST_PATH_REGEX.test(rel)) continue;
+    const content = readTextSafe(absFile);
+    if (!content) continue;
+
+    const clsMatch = content.match(/\b(?:class|interface|object)\s+([A-Za-z0-9_]+)/);
+    const className = clsMatch ? clsMatch[1] : path.basename(absFile, ext);
+
+    const constRe =
+      /(?:static\s+final\s+String|const\s+val)\s+([A-Za-z0-9_]+)\s*(?::\s*String\s*)?=\s*["']([^"']+)["']/g;
+    let m;
+    while ((m = constRe.exec(content)) !== null) {
+      constants.set(`${className}.${m[1]}`, m[2]);
+      if (!constants.has(m[1])) {
+        constants.set(m[1], m[2]);
+      }
+    }
+  }
+  return constants;
+}
+
+function resolveJavaRouteExpr(expr, constants) {
+  const raw = String(expr || "").trim();
+  if (!raw) return "";
+
+  const literalMatch = raw.match(/(?:^|[=(,\s])["']([^"']*)["']/);
+  if (literalMatch) {
+    return literalMatch[1];
+  }
+
+  const valueExprMatch = raw.match(/(?:(?:value|path)\s*=\s*)?([A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)?)/);
+  if (valueExprMatch) {
+    const sym = valueExprMatch[1];
+    if (sym === "RequestMethod" || sym === "produces" || sym === "consumes") {
+      return "";
+    }
+    if (constants.has(sym)) {
+      return constants.get(sym);
+    }
+    return `{${sym}}`;
+  }
+
+  return "";
+}
+
 /**
  * Extracts HTTP endpoints, message listeners, and scheduled jobs across Java, C#, Go, PHP, Node/TS, and Python.
  */
@@ -254,7 +350,8 @@ export function extractApiEndpoints({ rootDir: rootDirInput = ".", maxEndpoints 
   }
 
   const cap = Math.min(Math.max(Number(maxEndpoints) || 200, 1), 1000);
-  const files = walkFilesBounded(rootDir, { maxDepth: 6, maxFiles: 2500 });
+  const files = walkFilesBounded(rootDir, { maxDepth: 12, maxFiles: 3000 });
+  const javaConstants = collectJavaStringConstants(files, rootDir);
   const endpoints = [];
   const byFramework = {};
   let scannedFilesCount = 0;
@@ -284,24 +381,25 @@ export function extractApiEndpoints({ rootDir: rootDirInput = ".", maxEndpoints 
 
     // --- Java / Kotlin (Spring / JAX-RS / Kafka / Rabbit) ---
     if (ext === ".java" || ext === ".kt") {
-      const classPrefixMatch = content.match(
-        /@(?:RequestMapping|Path)\s*\(\s*(?:value\s*=\s*|path\s*=\s*)?["']([^"']+)["'][^)]*\)\s*(?:public\s+|internal\s+|open\s+|final\s+)*(?:class|interface)/
-      );
-      const prefix = classPrefixMatch ? classPrefixMatch[1] : "";
+      const classDeclMatch = content.match(/\b(?:public|internal|open|final|abstract|\s)*(?:class|interface)\s+[A-Za-z0-9_]+/);
+      const preamble = classDeclMatch ? content.slice(0, classDeclMatch.index) : "";
+      const classMappingMatch = preamble.match(/@(?:RequestMapping|Path)\s*\(([^)]*)\)/);
+      const prefix = classMappingMatch ? resolveJavaRouteExpr(classMappingMatch[1], javaConstants) : "";
+      const classMappingIndex = classMappingMatch ? classMappingMatch.index : -1;
 
       const springMappingRe =
-        /@(Get|Post|Put|Patch|Delete|Request)Mapping(?:\s*\(\s*(?:(?:value|path)\s*=\s*)?["']([^"']*)["'][^)]*\)|\s*\(\s*\))?/g;
+        /@(Get|Post|Put|Patch|Delete|Request)Mapping(?:\s*\(([^)]*)\))?/g;
       let m;
       while ((m = springMappingRe.exec(content)) !== null) {
         const line = lineNumberAt(content, m.index);
-        if (classPrefixMatch && m.index === classPrefixMatch.index) continue;
+        if (classMappingIndex !== -1 && m.index === classMappingIndex) continue;
         const rawMethod = m[1].toUpperCase();
         let httpMethod = rawMethod === "REQUEST" ? "ANY" : rawMethod;
-        if (rawMethod === "REQUEST") {
-          const methodHint = m[0].match(/RequestMethod\.(GET|POST|PUT|PATCH|DELETE)/i);
+        if (rawMethod === "REQUEST" && m[2]) {
+          const methodHint = m[2].match(/RequestMethod\.(GET|POST|PUT|PATCH|DELETE)/i);
           if (methodHint) httpMethod = methodHint[1].toUpperCase();
         }
-        const subPath = m[2] || "";
+        const subPath = m[2] ? resolveJavaRouteExpr(m[2], javaConstants) : "";
         if (!pushEndpoint({
           kind: "http",
           framework: "spring",
@@ -592,7 +690,7 @@ export function analyzeModuleDependencies({ rootDir: rootDirInput = ".", maxFile
   }
 
   const cap = Math.min(Math.max(Number(maxFiles) || 1000, 1), 2500);
-  const walked = walkFilesBounded(rootDir, { maxDepth: 6, maxFiles: cap * 2 });
+  const walked = walkFilesBounded(rootDir, { maxDepth: 12, maxFiles: cap * 2 });
   const records = [];
   const knownFilesSet = new Set();
 

@@ -13,6 +13,7 @@ Load this checklist when `pom.xml`, `build.gradle*`, `.java`, or Spring/Quarkus/
 - **`spring.jpa.open-in-view` (OSIV)**: relying on lazy loading in controllers/serializers hides DB queries during JSON serialization and keeps DB sessions open during HTTP response writing.
 - **Paging with `JOIN FETCH` on collections**: Hibernate warns `HHH90003004: firstResult/maxResults specified with collection fetch; applying in memory`—pulls entire result sets into JVM heap. Split ID pagination and batch fetch instead.
 - **Equals/hashCode on `@Entity`**: avoid using mutable fields or generated IDs inconsistently across `Set`s before/after `persist()`.
+- **Money `BigDecimal` scale & optimistic locking**: normalize `BigDecimal` scale (`setScale(..., RoundingMode.HALF_UP)`) to match `NUMERIC(p,s)` columns (avoid `equals()` traps between `10.0` and `10.00`), and require `@Version` optimistic locking (or atomic `UPDATE ... WHERE`) on concurrent read-modify-write mutations.
 - **Entities exposed in `@RestController`**: causes accidental lazy-loading leaks, Jackson infinite recursion, or over-posting mass assignment.
 
 ## 3. Concurrency, Beans & Resource Safety

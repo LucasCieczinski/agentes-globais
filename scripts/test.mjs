@@ -1319,3 +1319,386 @@ test("12. Antigravity PostToolUse formatter and Stop test-gate hooks behave safe
   );
   assert.equal(runStop({ transcriptPath }).decision, "allow");
 });
+
+test("13. Deep Java (depth 8-10), Spring Boot 4 starters, @RequestMapping constants, and Angular/Vitest monorepo are detected", () => {
+  const monoDir = makeTempDir("monorepo-spring-angular-");
+  const javaBase = path.join(monoDir, "api-financas", "src", "main", "java", "com", "acme", "app");
+  const javaTestBase = path.join(monoDir, "api-financas", "src", "test", "java", "com", "acme", "app");
+
+  fs.mkdirSync(path.join(javaBase, "adapter", "web", "controller"), { recursive: true });
+  fs.mkdirSync(path.join(javaBase, "domain", "model"), { recursive: true });
+  fs.mkdirSync(path.join(javaBase, "infrastructure", "persistence"), { recursive: true });
+  fs.mkdirSync(path.join(javaTestBase, "domain", "model"), { recursive: true });
+  fs.mkdirSync(path.join(monoDir, "web-financas", "src", "app"), { recursive: true });
+
+  fs.writeFileSync(path.join(monoDir, "api-financas", "mvnw.cmd"), "@echo off\n");
+  fs.writeFileSync(
+    path.join(monoDir, "api-financas", "pom.xml"),
+    [
+      "<project><dependencies>",
+      "<dependency><artifactId>spring-boot-starter-webmvc-test</artifactId></dependency>",
+      "<dependency><artifactId>spring-boot-starter-data-jpa-test</artifactId></dependency>",
+      "<dependency><artifactId>assertj-core</artifactId></dependency>",
+      "<dependency><artifactId>archunit-junit5</artifactId></dependency>",
+      "<dependency><artifactId>springdoc-openapi-starter-webmvc-ui</artifactId></dependency>",
+      "</dependencies></project>",
+    ].join("\n")
+  );
+  fs.writeFileSync(
+    path.join(javaBase, "FinancasApplication.java"),
+    "package com.acme.app;\n@SpringBootApplication\npublic class FinancasApplication {}\n"
+  );
+  fs.writeFileSync(
+    path.join(javaBase, "adapter", "web", "controller", "ApiPaths.java"),
+    'package com.acme.app.adapter.web.controller;\npublic final class ApiPaths { public static final String ORDERS = "/api/v1/orders"; }\n'
+  );
+  fs.writeFileSync(
+    path.join(javaBase, "adapter", "web", "controller", "OrderController.java"),
+    [
+      "package com.acme.app.adapter.web.controller;",
+      '@Tag(name = "Orders", description = "Order API")',
+      '@SecurityRequirement(name = "bearerAuth")',
+      "@RequestMapping(ApiPaths.ORDERS)",
+      "@RestController",
+      "public class OrderController {",
+      "  @GetMapping",
+      "  public void list() {}",
+      '  @PostMapping("/{id}/confirm")',
+      "  public void confirm() {}",
+      "}",
+    ].join("\n")
+  );
+  fs.writeFileSync(path.join(javaBase, "domain", "model", "Order.java"), "package com.acme.app.domain.model;\nclass Order {}\n");
+  fs.writeFileSync(path.join(javaBase, "infrastructure", "persistence", "Repo.java"), "package com.acme.app.infrastructure.persistence;\nclass Repo {}\n");
+  fs.writeFileSync(path.join(javaTestBase, "domain", "model", "OrderTest.java"), "class OrderTest { @Test void ok() { assertThat(1).isEqualTo(1); } }\n");
+
+  fs.writeFileSync(
+    path.join(monoDir, "web-financas", "package.json"),
+    JSON.stringify({
+      scripts: { test: "vitest run" },
+      dependencies: { "@angular/core": "^22.1.0" },
+      devDependencies: { vitest: "^4.1.0" },
+    })
+  );
+  fs.writeFileSync(path.join(monoDir, "web-financas", "src", "main.ts"), "bootstrapApplication();\n");
+  fs.writeFileSync(path.join(monoDir, "web-financas", "src", "app", "app.spec.ts"), 'it("works", () => { expect(1).toBe(1); });\n');
+
+  const stack = detectProjectStack(monoDir);
+  const javaStack = stack.stacks.find((s) => s.id === "java");
+  assert.ok(javaStack);
+  assert.equal(javaStack.sourceFiles >= 5, true);
+  assert.equal(javaStack.frameworks.includes("Spring"), true);
+  assert.equal(javaStack.testing.includes("JUnit 5"), true);
+  assert.equal(javaStack.testing.includes("AssertJ"), true);
+  assert.equal(javaStack.testing.includes("ArchUnit"), true);
+  const nodeStack = stack.stacks.find((s) => s.id === "node-ts");
+  assert.ok(nodeStack);
+  assert.equal(nodeStack.frameworks.includes("Angular"), true);
+  assert.equal(nodeStack.frameworks.includes("Vitest"), true);
+
+  const overview = mapArchitectureOverview({ rootDir: monoDir });
+  assert.equal(overview.styleHints.includes("clean-hexagonal"), true);
+  assert.equal(overview.styleHints.includes("monorepo"), true);
+  assert.equal(overview.entrypoints.some((e) => e.endsWith("FinancasApplication.java")), true);
+  assert.equal(overview.entrypoints.some((e) => e.endsWith("web-financas/src/main.ts")), true);
+
+  const eps = extractApiEndpoints({ rootDir: monoDir });
+  assert.equal(
+    eps.endpoints.some((e) => e.method === "GET" && e.path === "/api/v1/orders"),
+    true
+  );
+  assert.equal(
+    eps.endpoints.some((e) => e.method === "POST" && e.path === "/api/v1/orders/{id}/confirm"),
+    true
+  );
+
+  const testSetup = detectTestSetup({ rootDir: monoDir });
+  assert.equal(testSetup.totalTestFiles, 2);
+  assert.equal(testSetup.frameworks.includes("JUnit 5"), true);
+  assert.equal(testSetup.frameworks.includes("MockMvc"), true);
+  assert.equal(testSetup.frameworks.includes("Vitest"), true);
+  assert.equal(testSetup.frameworks.includes("Angular TestBed"), true);
+  assert.equal(testSetup.runnableCommands.includes("./mvnw test"), true);
+  assert.equal(testSetup.runnableCommands.includes("npm test"), true);
+});
+
+test("14. All MCP servers strictly reject unknown argument keys instead of falling back to cwd", async () => {
+  const cases = [
+    {
+      server: path.join(REPO_ROOT, "dist", "antigravity", "dev-architect", "tools", "mcp-server.mjs"),
+      tool: "extract_api_endpoints",
+      badArgs: { path: "." },
+    },
+    {
+      server: path.join(REPO_ROOT, "dist", "antigravity", "dev-testing", "tools", "mcp-server.mjs"),
+      tool: "detect_test_setup",
+      badArgs: { projectPath: "." },
+    },
+    {
+      server: path.join(REPO_ROOT, "dist", "antigravity", "dev-code-review", "tools", "mcp-server.mjs"),
+      tool: "detect_project_stack",
+      badArgs: { dir: "." },
+    },
+    {
+      server: path.join(REPO_ROOT, "dist", "antigravity", "dev-db-inspector", "tools", "mcp-server.mjs"),
+      tool: "list_tables",
+      badArgs: { database: "app.db" },
+    },
+    {
+      server: path.join(REPO_ROOT, "dist", "antigravity", "dev-openapi-diff", "tools", "mcp-server.mjs"),
+      tool: "parse_openapi_spec",
+      badArgs: { path: "openapi.yaml" },
+    },
+  ];
+
+  for (const c of cases) {
+    const resps = await runMcpSession(c.server, [
+      {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "t", version: "1" } },
+      },
+      { jsonrpc: "2.0", method: "notifications/initialized" },
+      {
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/call",
+        params: { name: c.tool, arguments: c.badArgs },
+      },
+    ]);
+    const callResp = resps.find((r) => r.id === 2);
+    assert.equal(callResp.result.isError, true);
+    assert.match(callResp.result.content[0].text, /Unknown argument/);
+  }
+});
+
+test("15. F.I.R.S.T. audit eliminates MockMvc/HttpTestingController/setSystemTime false positives and JUnit parser enriches failures", () => {
+  const dir = makeTempDir("first-fp-");
+  fs.mkdirSync(path.join(dir, "tests"), { recursive: true });
+
+  // Clean MockMvc test -> 0 FIRST-T01
+  fs.writeFileSync(
+    path.join(dir, "tests", "UserControllerTest.java"),
+    [
+      "class UserControllerTest {",
+      "  @Test void shouldReturnOk() throws Exception {",
+      '    mockMvc.perform(get("/users")).andExpect(status().isOk());',
+      "  }",
+      "}",
+    ].join("\n")
+  );
+
+  // Clean Angular HttpTestingController + vi.setSystemTime + RFC 2606 example.org -> 0 FIRST findings
+  fs.writeFileSync(
+    path.join(dir, "tests", "api.spec.ts"),
+    [
+      "describe('Api', () => {",
+      "  it('uses fake system time and HttpTestingController', () => {",
+      "    vi.setSystemTime(new Date(2026, 10, 12, 12, 0, 0));",
+      "    httpTestingController.expectOne('https://example.org/api/items');",
+      "  });",
+      "});",
+    ].join("\n")
+  );
+
+  // Real bare new Date() -> 1 FIRST-R01
+  fs.writeFileSync(
+    path.join(dir, "tests", "clock.spec.ts"),
+    "it('reads wall clock', () => { expect(new Date().getFullYear()).toBe(2026); });\n"
+  );
+
+  const audit = auditTestFirstSmells({ rootDir: dir });
+  assert.equal(audit.totalFindings, 1);
+  assert.equal(audit.findings[0].ruleId, "FIRST-R01");
+  assert.equal(audit.findings[0].file, "tests/clock.spec.ts");
+
+  // Enriched JUnit XML parsing
+  fs.writeFileSync(
+    path.join(dir, "TEST-rich.xml"),
+    [
+      '<testsuite tests="2" failures="1" errors="1">',
+      '  <testcase classname="PayTest" name="testTimeout" time="5.025">',
+      '    <error type="java.net.SocketTimeoutException" message="Read timed out">java.net.SocketTimeoutException: Read timed out',
+      "      at Client.call(Client.java:42)</error>",
+      "  </testcase>",
+      '  <testcase classname="PayTest" name="testAmount" time="0.012">',
+      '    <failure type="org.opentest4j.AssertionFailedError" message="expected 10 but was 20">AssertionFailedError',
+      "      at PayTest.testAmount(PayTest.java:18)</failure>",
+      "  </testcase>",
+      "</testsuite>",
+    ].join("\n")
+  );
+
+  const reports = parseTestReports({ rootDir: dir, reportPaths: ["TEST-rich.xml"] });
+  assert.equal(reports.totals.tests, 2);
+  assert.equal(reports.totals.failed, 2);
+  assert.equal(reports.totals.errors, 1);
+  const timeoutErr = reports.failures.find((f) => f.test === "PayTest.testTimeout");
+  assert.equal(timeoutErr.kind, "error");
+  assert.equal(timeoutErr.type, "java.net.SocketTimeoutException");
+  assert.equal(timeoutErr.timeSeconds, 5.025);
+  assert.match(timeoutErr.stackExcerpt, /Client\.java:42/);
+});
+
+test("16. OpenAPI diff detects RESPONSE_ENUM_REMOVED + metadata and SQLite DB inspector exposes direction + CHECK constraints", async () => {
+  const baseSpec = [
+    "openapi: 3.0.3",
+    "info:",
+    "  title: Debt API",
+    "  version: 1.0.0",
+    "paths:",
+    "  /debts:",
+    "    get:",
+    "      responses:",
+    "        '200':",
+    "          description: ok",
+    "          content:",
+    "            application/json:",
+    "              schema:",
+    "                $ref: '#/components/schemas/DebtResponseDto'",
+    "components:",
+    "  schemas:",
+    "    DebtResponseDto:",
+    "      type: object",
+    "      properties:",
+    "        status:",
+    "          type: string",
+    "          enum: [ABERTA, QUITADA, ATRASADA]",
+  ].join("\n");
+
+  const headSpec = baseSpec.replace("enum: [ABERTA, QUITADA, ATRASADA]", "enum: [ABERTA, QUITADA]");
+  const diff = diffOpenApiSpecs({ baseRawContent: baseSpec, headRawContent: headSpec });
+  assert.equal(diff.verdict, "COMPATIBLE_WITH_WARNINGS");
+  assert.equal(
+    diff.warnings.some((w) => w.code === "RESPONSE_ENUM_REMOVED" && /ATRASADA/.test(w.message)),
+    true
+  );
+  assert.equal(diff.metadata.baseApiVersion, "1.0.0");
+  assert.equal(diff.metadata.baseOperationCount, 1);
+
+  const dbDir = makeTempDir("db-enriched-");
+  const dbFile = path.join(dbDir, "enriched.db");
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(dbFile);
+  db.exec(`
+    CREATE TABLE movements (
+      id INTEGER PRIMARY KEY,
+      amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+      status TEXT NOT NULL CHECK (status IN ('OPEN', 'PAID')),
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX idx_mov_status_created ON movements(status ASC, created_at DESC);
+  `);
+  db.close();
+
+  const { describeTable, listIndexes } = await import("../plugins/dev-db-inspector/tools/db-engine.mjs");
+  const desc = await describeTable({ engine: "sqlite", target: dbFile, tableName: "movements" });
+  assert.equal(desc.checkConstraints.length, 2);
+  assert.equal(desc.checkConstraints.some((c) => /amount_cents > 0/.test(c)), true);
+  assert.equal(desc.checkConstraints.some((c) => /status IN/.test(c)), true);
+
+  const idx = await listIndexes({ engine: "sqlite", target: dbFile, tableName: "movements" });
+  const comp = idx.indexes.find((i) => i.name === "idx_mov_status_created");
+  assert.ok(comp);
+  assert.deepEqual(comp.columnDetails, [
+    { name: "status", direction: "ASC" },
+    { name: "created_at", direction: "DESC" },
+  ]);
+});
+
+test("17. Monorepo hooks find nested prettier and nested level-1 .git repositories", () => {
+  // 17a. post-edit-format finds nested subapp/node_modules/.bin/prettier
+  const fmtHookPath = path.join(
+    REPO_ROOT,
+    "dist",
+    "antigravity",
+    "dev-code-review",
+    "hooks",
+    "post-edit-format.mjs"
+  );
+  const wsDir = makeTempDir("hook-mono-fmt-");
+  const binDir = path.join(wsDir, "web-financas", "node_modules", ".bin");
+  fs.mkdirSync(path.join(wsDir, "web-financas", "src"), { recursive: true });
+  fs.mkdirSync(binDir, { recursive: true });
+
+  const mockFormatterScript = path.join(binDir, "prettier-mock.cjs");
+  fs.writeFileSync(
+    mockFormatterScript,
+    'const fs = require("fs"); const f = process.argv[2]; fs.writeFileSync(f, fs.readFileSync(f, "utf8").replace("UNFORMATTED", "FORMATTED"));\n',
+    "utf8"
+  );
+  if (process.platform === "win32") {
+    fs.writeFileSync(
+      path.join(binDir, "prettier.cmd"),
+      '@echo off\r\nnode "%~dp0prettier-mock.cjs" "%~4"\r\n',
+      "utf8"
+    );
+  } else {
+    const shPath = path.join(binDir, "prettier");
+    fs.writeFileSync(shPath, '#!/bin/sh\nexec node "$(dirname "$0")/prettier-mock.cjs" "$4"\n', "utf8");
+    fs.chmodSync(shPath, 0o755);
+  }
+
+  const targetTs = path.join(wsDir, "web-financas", "src", "app.ts");
+  fs.writeFileSync(targetTs, "export const x = 'UNFORMATTED';   \n", "utf8");
+
+  const fmtRes = spawnSync(process.execPath, [fmtHookPath], {
+    input: JSON.stringify({
+      hookEventName: "PostToolUse",
+      cwd: wsDir,
+      workspacePaths: [wsDir],
+      toolCall: { id: "e1", name: "edit_file", args: { Path: targetTs } },
+    }),
+    encoding: "utf8",
+  });
+  assert.equal(fmtRes.status, 0);
+  assert.equal(fs.readFileSync(targetTs, "utf8"), "export const x = 'FORMATTED';\n");
+
+  // 17b. test-gate-stop detects nested level-1 .git repo with critical change
+  const stopHookPath = path.join(
+    REPO_ROOT,
+    "dist",
+    "antigravity",
+    "dev-testing",
+    "hooks",
+    "test-gate-stop.mjs"
+  );
+  const parentWs = makeTempDir("hook-mono-stop-");
+  const nestedRepo = path.join(parentWs, "projeto-repo");
+  fs.mkdirSync(path.join(nestedRepo, "api", "src", "security"), { recursive: true });
+  const gitEnv = {
+    ...process.env,
+    GIT_AUTHOR_NAME: "Test Bot",
+    GIT_AUTHOR_EMAIL: "test@example.com",
+    GIT_COMMITTER_NAME: "Test Bot",
+    GIT_COMMITTER_EMAIL: "test@example.com",
+  };
+  execFileSync("git", ["init"], { cwd: nestedRepo, env: gitEnv, stdio: "pipe" });
+  fs.writeFileSync(path.join(nestedRepo, "package.json"), JSON.stringify({ scripts: { test: "vitest run" } }));
+  fs.writeFileSync(path.join(nestedRepo, "api", "src", "security", "JwtFilter.java"), "class JwtFilter {}\n");
+  execFileSync("git", ["add", "."], { cwd: nestedRepo, env: gitEnv, stdio: "pipe" });
+  execFileSync("git", ["commit", "-m", "init"], { cwd: nestedRepo, env: gitEnv, stdio: "pipe" });
+
+  // Modify critical security file in nested repo while workspacePaths points to parentWs
+  fs.writeFileSync(
+    path.join(nestedRepo, "api", "src", "security", "JwtFilter.java"),
+    "class JwtFilter { boolean ok() { return false; } }\n"
+  );
+
+  const stopRes = spawnSync(process.execPath, [stopHookPath], {
+    input: JSON.stringify({
+      hookEventName: "Stop",
+      cwd: parentWs,
+      workspacePaths: [parentWs],
+      terminationReason: "NO_TOOL_CALL",
+      continuationActive: false,
+    }),
+    encoding: "utf8",
+  });
+  assert.equal(stopRes.status, 0);
+  const parsedStop = JSON.parse(stopRes.stdout);
+  assert.equal(parsedStop.decision, "continue");
+  assert.match(parsedStop.reason, /JwtFilter\.java/);
+  assert.match(parsedStop.reason, /npm test/);
+});

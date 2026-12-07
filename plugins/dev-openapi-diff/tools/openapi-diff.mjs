@@ -250,6 +250,17 @@ function compareSchemas({ baseSchema, headSchema, direction, routePath, method, 
             );
           }
         }
+        for (const val of baseSet) {
+          if (headMeta.enum && !headSet.has(val)) {
+            push(
+              "warning",
+              "RESPONSE_ENUM_REMOVED",
+              routePath,
+              method,
+              `Response property "${prop}"${locSuffix} removed enum value "${val}" (verify consumer filters/mappings).`
+            );
+          }
+        }
       }
     }
   }
@@ -420,6 +431,17 @@ export function diffOpenApiSpecs({
     }
   }
 
+  const countOperations = (doc) => {
+    let count = 0;
+    for (const pathItem of Object.values(doc.paths || {})) {
+      if (!pathItem || typeof pathItem !== "object") continue;
+      for (const methodKey of Object.keys(pathItem)) {
+        if (HTTP_METHODS.has(methodKey.toLowerCase()) && pathItem[methodKey]) count += 1;
+      }
+    }
+    return count;
+  };
+
   const verdict =
     breaking.length > 0
       ? "BREAKING"
@@ -429,6 +451,16 @@ export function diffOpenApiSpecs({
 
   return {
     verdict,
+    metadata: {
+      baseSpecVersion: String(baseDoc.openapi || baseDoc.swagger),
+      headSpecVersion: String(headDoc.openapi || headDoc.swagger),
+      baseApiVersion: baseDoc.info?.version || null,
+      headApiVersion: headDoc.info?.version || null,
+      basePathCount: Object.keys(basePaths).length,
+      headPathCount: Object.keys(headPaths).length,
+      baseOperationCount: countOperations(baseDoc),
+      headOperationCount: countOperations(headDoc),
+    },
     summary: {
       breakingCount: breaking.length,
       warningCount: warnings.length,

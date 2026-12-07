@@ -13,7 +13,7 @@ Design and implement high-signal, deterministic automated tests aligned with F.I
 ## Steps
 
 1. **Detect Test Stack & Existing Conventions**
-   - Call `detect_test_setup` (or run `node <plugin-tools>/cli.mjs setup .`) to inspect installed test frameworks, directory structure, and runnable commands.
+   - Call `detect_test_setup` (`{ rootDir }`) (or run `node <plugin-tools>/cli.mjs setup .`) to inspect installed test frameworks, directory structure, and runnable commands. Always pass `rootDir` explicitly.
    - Read 1–2 existing test files in the repository so new tests match established naming, fixture builders, and assertion libraries.
 
 2. **Load Only the Relevant Testing References**

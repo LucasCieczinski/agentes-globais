@@ -61,7 +61,7 @@ function readTextSafe(filePath, maxBytes = MAX_READ_BYTES) {
   }
 }
 
-function walkFilesBounded(rootDir, { maxDepth = 6, maxFiles = 2500, skipDirs = SKIP_DIRS } = {}) {
+function walkFilesBounded(rootDir, { maxDepth = 12, maxFiles = 3000, skipDirs = SKIP_DIRS } = {}) {
   const files = [];
   const queue = [{ dir: rootDir, depth: 0 }];
 
@@ -131,7 +131,7 @@ export function detectTestSetup({ rootDir: rootDirInput = "." } = {}) {
     throw new Error(`Directory not found: ${rootDir}`);
   }
 
-  const files = walkFilesBounded(rootDir, { maxDepth: 6, maxFiles: 2500 });
+  const files = walkFilesBounded(rootDir, { maxDepth: 12, maxFiles: 3000 });
   const relFiles = files.map((f) => toPosix(path.relative(rootDir, f)));
 
   const frameworks = new Set();
@@ -152,21 +152,27 @@ export function detectTestSetup({ rootDir: rootDirInput = "." } = {}) {
   const pomFiles = relFiles.filter((f) => /(^|\/)pom\.xml$/i.test(f));
   const gradleFiles = relFiles.filter((f) => /(^|\/)build\.gradle(\.kts)?$/i.test(f));
   if (pomFiles.length > 0 || gradleFiles.length > 0) {
-    for (const mf of [...pomFiles, ...gradleFiles].slice(0, 4)) {
+    for (const mf of [...pomFiles, ...gradleFiles].slice(0, 8)) {
       const content = readTextSafe(path.join(rootDir, mf), 64 * 1024) || "";
-      if (/junit-jupiter|junit5|spring-boot-starter-test/i.test(content)) frameworks.add("JUnit 5");
-      else if (/junit/i.test(content)) frameworks.add("JUnit");
+      if (/junit-jupiter|junit5|spring-boot-starter-(?:[a-z0-9-]+-)?test/i.test(content)) {
+        frameworks.add("JUnit 5");
+      } else if (/junit/i.test(content)) {
+        frameworks.add("JUnit");
+      }
+      if (/spring-boot-starter-webmvc-test/i.test(content)) frameworks.add("MockMvc");
       if (/mockito/i.test(content)) frameworks.add("Mockito");
+      if (/assertj/i.test(content)) frameworks.add("AssertJ");
+      if (/archunit/i.test(content)) frameworks.add("ArchUnit");
       if (/testcontainers/i.test(content)) frameworks.add("Testcontainers");
     }
     if (pomFiles.length > 0) {
       runnableCommands.push(
-        relFiles.includes("mvnw") || relFiles.includes("mvnw.cmd") ? "./mvnw test" : "mvn test"
+        relFiles.some((f) => /(^|\/)mvnw(\.cmd)?$/i.test(f)) ? "./mvnw test" : "mvn test"
       );
     }
     if (gradleFiles.length > 0) {
       runnableCommands.push(
-        relFiles.includes("gradlew") || relFiles.includes("gradlew.bat")
+        relFiles.some((f) => /(^|\/)gradlew(\.bat)?$/i.test(f))
           ? "./gradlew test"
           : "gradle test"
       );
@@ -228,9 +234,10 @@ export function detectTestSetup({ rootDir: rootDirInput = "." } = {}) {
     }
   }
 
-  // Node / TS
-  if (relFiles.some((f) => f === "package.json")) {
-    const raw = readTextSafe(path.join(rootDir, "package.json"), 64 * 1024) || "";
+  // Node / TS (supports monorepo subpackages)
+  const pkgFiles = relFiles.filter((f) => /(^|\/)package\.json$/i.test(f));
+  for (const pkgRel of pkgFiles.slice(0, 10)) {
+    const raw = readTextSafe(path.join(rootDir, pkgRel), 64 * 1024) || "";
     try {
       const pkg = JSON.parse(raw);
       const deps = { ...(pkg.dependencies || {}), ...(pkg.devDependencies || {}) };
@@ -238,6 +245,9 @@ export function detectTestSetup({ rootDir: rootDirInput = "." } = {}) {
       if (deps.jest) frameworks.add("Jest");
       if (deps["@playwright/test"] || deps.playwright) frameworks.add("Playwright");
       if (deps.cypress) frameworks.add("Cypress");
+      if (deps["@angular/core"] && (deps.vitest || deps.jest || deps["@angular/build"] || testFiles.length > 0)) {
+        frameworks.add("Angular TestBed");
+      }
       const testScript = pkg.scripts?.test || "";
       if (/node\s+--test/i.test(testScript)) frameworks.add("node:test");
       if (testScript) runnableCommands.push("npm test");
@@ -263,6 +273,9 @@ export function detectTestSetup({ rootDir: rootDirInput = "." } = {}) {
   };
 }
 
+const HTTP_MOCK_FILE_REGEX =
+  /\b(?:HttpTestingController|MockRestServiceServer|MockWebServer|WireMock|setupServer)\b|\bnock\s*\(/;
+
 const FIRST_RULES = [
   {
     id: "FIRST-F01",
@@ -278,15 +291,23 @@ const FIRST_RULES = [
     severity: "medium",
     title: "Direct wall-clock or unseeded randomness usage inside test",
     regex:
-      /\b(?:LocalDateTime\.now|Instant\.now|DateTime\.(?:Now|UtcNow)|time\.Now\b|new\s+Date\s*\(|Date\.now\s*\(|Math\.random\s*\(|new\s+Random\s*\()/g,
+      /\b(?:LocalDateTime\.now|Instant\.now|DateTime\.(?:Now|UtcNow)|time\.Now\b|new\s+Date\s*\(\s*\)|Date\.now\s*\(|Math\.random\s*\(|new\s+Random\s*\()/g,
   },
   {
     id: "FIRST-I01",
     principle: "Isolated",
     severity: "medium",
-    title: "Live non-localhost HTTP URL or explicit test-order coupling",
+    title: "Live non-localhost HTTP URL inside test",
+    skipWhenHttpMock: true,
     regex:
-      /https?:\/\/(?!(?:localhost|127\.0\.0\.1|0\.0\.0\.0|example\.com|api\.example\.com)\b)[A-Za-z0-9.-]+\.[A-Za-z]{2,}|@(?:Order|TestMethodOrder|depends)\b|TestCaseOrderer/g,
+      /https?:\/\/(?!(?:localhost|127\.0\.0\.1|0\.0\.0\.0|example\.com|api\.example\.com|example\.org|example\.net|[a-z0-9.-]+\.test)\b)[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g,
+  },
+  {
+    id: "FIRST-I01",
+    principle: "Isolated",
+    severity: "medium",
+    title: "Explicit test-order coupling",
+    regex: /@(?:Order|TestMethodOrder|depends)\b|TestCaseOrderer/g,
   },
   {
     id: "FIRST-S01",
@@ -301,7 +322,7 @@ const FIRST_RULES = [
 const TEST_DECL_REGEX =
   /@Test\b|\[(?:Fact|Theory)\]|func\s+Test[A-Z_]|function\s+test[A-Z_]|(?:\b(?:test|it)\s*\()|\bdef\s+test_/m;
 const ASSERTION_TOKEN_REGEX =
-  /\b(?:assert\w*|Assert\.\w+|Expect\w*|expect\s*\(|Should\w*|\.should\b|require\.\w+|verify\s*\()/i;
+  /\b(?:assert\w*|Assert\.\w+|Expect\w*|expect\s*\(|Should\w*|\.should\b|require\.\w+|verify\s*\(|verifyNoMoreInteractions\s*\(|expectOne\s*\()|\.andExpect(?:All)?\s*\(/i;
 
 /**
  * Scans test files for F.I.R.S.T. anti-patterns and assertionless tests.
@@ -313,7 +334,7 @@ export function auditTestFirstSmells({ rootDir: rootDirInput = ".", maxFindings 
   }
 
   const cap = Math.min(Math.max(Number(maxFindings) || 100, 1), 500);
-  const files = walkFilesBounded(rootDir, { maxDepth: 6, maxFiles: 2500 });
+  const files = walkFilesBounded(rootDir, { maxDepth: 12, maxFiles: 3000 });
   const findings = [];
   let testFilesScanned = 0;
   let truncated = false;
@@ -331,8 +352,12 @@ export function auditTestFirstSmells({ rootDir: rootDirInput = ".", maxFindings 
     testFilesScanned += 1;
 
     const lines = content.split(/\r?\n/);
+    const usesHttpMock = HTTP_MOCK_FILE_REGEX.test(content);
 
     for (const rule of FIRST_RULES) {
+      if (rule.skipWhenHttpMock && usesHttpMock) {
+        continue;
+      }
       if (findings.length >= cap) {
         truncated = true;
         break;
@@ -409,6 +434,7 @@ function parseXmlAttrs(attrStr) {
 function parseJunitXml(content, relPath) {
   let tests = 0;
   let failed = 0;
+  let errors = 0;
   let skipped = 0;
   const failures = [];
 
@@ -422,14 +448,27 @@ function parseJunitXml(content, relPath) {
 
     const failMatch = body.match(/<(failure|error)\b([^>]*)>([\s\S]*?)<\/\1>/);
     if (failMatch) {
+      const kind = failMatch[1].toLowerCase();
       failed += 1;
+      if (kind === "error") errors += 1;
+
       const failAttrs = parseXmlAttrs(failMatch[2]);
-      const msg = unescapeXml(failAttrs.message || failMatch[3] || "").trim().slice(0, 600);
+      const rawStack = unescapeXml(failMatch[3] || "").trim();
+      const stackExcerpt = rawStack
+        ? rawStack.split(/\r?\n/).slice(0, 8).join("\n").slice(0, 600)
+        : null;
+      const msg = unescapeXml(failAttrs.message || rawStack || "").trim().slice(0, 600);
+      const timeVal = attrs.time !== undefined ? Number(attrs.time) : NaN;
+
       failures.push({
         report: relPath,
         format: "junit-xml",
+        kind,
+        type: failAttrs.type || null,
+        timeSeconds: Number.isFinite(timeVal) ? timeVal : null,
         test: testName,
         message: msg,
+        ...(stackExcerpt ? { stackExcerpt } : {}),
       });
       continue;
     }
@@ -439,7 +478,14 @@ function parseJunitXml(content, relPath) {
     }
   }
 
-  return { tests, failed, skipped, passed: Math.max(0, tests - failed - skipped), failures };
+  return {
+    tests,
+    failed,
+    errors,
+    skipped,
+    passed: Math.max(0, tests - failed - skipped),
+    failures,
+  };
 }
 
 function parseTrxXml(content, relPath) {
@@ -529,7 +575,7 @@ function parseGoTestJson(content, relPath) {
 
 function discoverReportFiles(rootDir) {
   const skipBuildReportWalk = new Set([".git", "node_modules", "vendor", ".venv", "venv"]);
-  const all = walkFilesBounded(rootDir, { maxDepth: 6, maxFiles: 2500, skipDirs: skipBuildReportWalk });
+  const all = walkFilesBounded(rootDir, { maxDepth: 12, maxFiles: 3000, skipDirs: skipBuildReportWalk });
   return all.filter((abs) => {
     const rel = toPosix(path.relative(rootDir, abs));
     return (
@@ -562,7 +608,7 @@ export function parseTestReports({ rootDir: rootDirInput = ".", reportPaths } = 
     candidateFiles = discoverReportFiles(rootDir);
   }
 
-  const totals = { tests: 0, passed: 0, failed: 0, skipped: 0 };
+  const totals = { tests: 0, passed: 0, failed: 0, errors: 0, skipped: 0 };
   const failures = [];
   const reportsParsed = [];
 
@@ -585,6 +631,7 @@ export function parseTestReports({ rootDir: rootDirInput = ".", reportPaths } = 
       totals.tests += res.tests;
       totals.passed += res.passed;
       totals.failed += res.failed;
+      totals.errors += res.errors || 0;
       totals.skipped += res.skipped;
       for (const f of res.failures) {
         if (failures.length < 100) failures.push(f);

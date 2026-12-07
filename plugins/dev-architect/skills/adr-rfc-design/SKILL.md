@@ -14,12 +14,12 @@ Produce grounded, decision-ready ADRs, RFCs, and system design comparisons ancho
 ## Steps
 
 1. **Inspect Existing Architecture & Constraints**
-   - Call `map_architecture_overview` and `analyze_module_dependencies` if available (or inspect manifests, directory structure, DB setup, and related modules).
+   - Call `map_architecture_overview` (`{ rootDir }`) and `analyze_module_dependencies` (`{ rootDir }`) if available (always pass `rootDir` explicitly; if `analyze_module_dependencies` is disabled in the MCP panel, run `node <plugin-tools>/cli.mjs deps .` or inspect module imports directly).
+   - Check if the repository already defines a local ADR/RFC template (e.g., `docs/adr/ADR-000-*.md`) and follow that format/numbering when present.
    - Clarify drivers: scale/latency targets, consistency model, team ownership, infra primitives already running in production, and reversibility.
 
 2. **Load Only the Matching Template & Pattern Reference**
-   - For a focused, single architectural choice (DB, library, pattern, boundary): use [adr-template.md](./references/adr-template.md).
-   - For a cross-cutting feature or multi-service system design proposal: use [rfc-template.md](./references/rfc-template.md).
+   - If the repository has no existing ADR/RFC template, use [adr-template.md](./references/adr-template.md) for a focused choice or [rfc-template.md](./references/rfc-template.md) for a cross-cutting feature design.
    - When evaluating distributed/enterprise patterns (Modular Monolith vs Microservices, Outbox, Saga, CQRS, Caching, Multi-Tenancy): consult [enterprise-patterns.md](./references/enterprise-patterns.md).
 
 3. **Compare Realistic Alternatives & Stress-Test Failures**

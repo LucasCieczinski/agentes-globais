@@ -13,7 +13,7 @@ Perform a thorough, evidence-backed security audit combining deterministic stati
 ## Steps
 
 1. **Run Stack Detection & Static Security Triage**
-   - Invoke `detect_project_stack` and `scan_security_smells` via the `dev-code-review-tools` MCP server (or run `node <plugin-tools>/cli.mjs stack .` and `node <plugin-tools>/cli.mjs scan .` from the shell).
+   - Invoke `detect_project_stack` (`{ rootDir }`) and `scan_security_smells` (`{ rootDir, diffOnly, baseRef, files }`) via the `dev-code-review-tools` MCP server (or run `node <plugin-tools>/cli.mjs stack .` and `node <plugin-tools>/cli.mjs scan .` from the shell). Always pass `rootDir` explicitly.
    - If auditing a specific diff or module, narrow scope with `diffOnly: true` or pass the specific `files`.
 
 2. **Map Entrypoints & Trust Boundaries**

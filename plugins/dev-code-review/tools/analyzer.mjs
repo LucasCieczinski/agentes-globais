@@ -94,7 +94,7 @@ function readTextSafe(filePath, maxBytes = MAX_SCAN_FILE_BYTES) {
   }
 }
 
-function walkFilesBounded(rootDir, { maxDepth = 4, maxFiles = 2000 } = {}) {
+function walkFilesBounded(rootDir, { maxDepth = 12, maxFiles = 3000 } = {}) {
   const files = [];
   const queue = [{ dir: rootDir, depth: 0 }];
 
@@ -164,7 +164,7 @@ export function detectProjectStack(rootDirInput = ".") {
     throw new Error(`Directory not found: ${rootDir}`);
   }
 
-  const files = walkFilesBounded(rootDir, { maxDepth: 4, maxFiles: 2000 });
+  const files = walkFilesBounded(rootDir, { maxDepth: 12, maxFiles: 3000 });
   const relFiles = files.map((f) => toPosix(path.relative(rootDir, f)));
   const extCounts = {};
   for (const rel of relFiles) {
@@ -184,18 +184,26 @@ export function detectProjectStack(rootDirInput = ".") {
     const persistence = new Set();
     const testing = new Set();
 
-    for (const m of javaManifests.slice(0, 5)) {
+    for (const m of javaManifests.slice(0, 8)) {
       const content = readTextSafe(path.join(rootDir, m), MAX_MANIFEST_READ_BYTES) || "";
       if (/spring-boot|org\.springframework/i.test(content)) frameworks.add("Spring");
       if (/quarkus/i.test(content)) frameworks.add("Quarkus");
       if (/micronaut/i.test(content)) frameworks.add("Micronaut");
+      if (/springdoc/i.test(content)) frameworks.add("Springdoc OpenAPI");
       if (/hibernate|spring-boot-starter-data-jpa|jakarta\.persistence|javax\.persistence/i.test(content)) {
         persistence.add("JPA/Hibernate");
       }
       if (/flyway/i.test(content)) persistence.add("Flyway");
       if (/liquibase/i.test(content)) persistence.add("Liquibase");
       if (/mybatis/i.test(content)) persistence.add("MyBatis");
-      if (/junit|mockito|spring-boot-starter-test/i.test(content)) testing.add("JUnit/Mockito");
+      if (/junit-jupiter|junit5|spring-boot-starter-(?:[a-z0-9-]+-)?test/i.test(content)) {
+        testing.add("JUnit 5");
+      } else if (/junit|mockito/i.test(content)) {
+        testing.add("JUnit/Mockito");
+      }
+      if (/mockito/i.test(content)) testing.add("Mockito");
+      if (/assertj/i.test(content)) testing.add("AssertJ");
+      if (/archunit/i.test(content)) testing.add("ArchUnit");
     }
 
     stacks.push({
@@ -336,18 +344,23 @@ export function detectProjectStack(rootDirInput = ".") {
   const nodeManifests = relFiles.filter((f) => /(^|\/)package\.json$/i.test(f));
   if (nodeManifests.length > 0 || (extCounts[".ts"] || 0) > 0 || (extCounts[".tsx"] || 0) > 0) {
     const frameworks = new Set();
-    for (const m of nodeManifests.slice(0, 3)) {
+    for (const m of nodeManifests.slice(0, 10)) {
       const raw = readTextSafe(path.join(rootDir, m), MAX_MANIFEST_READ_BYTES);
       if (!raw) continue;
       try {
         const parsed = JSON.parse(raw);
         const deps = { ...(parsed.dependencies || {}), ...(parsed.devDependencies || {}) };
+        if (deps["@angular/core"]) frameworks.add("Angular");
         if (deps["@nestjs/core"]) frameworks.add("NestJS");
         if (deps.express) frameworks.add("Express");
         if (deps.fastify) frameworks.add("Fastify");
         if (deps.next) frameworks.add("Next.js");
         if (deps.react) frameworks.add("React");
+        if (deps.vue) frameworks.add("Vue");
         if (deps.prisma || deps["@prisma/client"]) frameworks.add("Prisma");
+        if (deps.vitest) frameworks.add("Vitest");
+        if (deps.jest) frameworks.add("Jest");
+        if (deps["@playwright/test"] || deps.playwright) frameworks.add("Playwright");
       } catch {
         // ignore
       }

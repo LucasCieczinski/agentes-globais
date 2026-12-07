@@ -13,7 +13,7 @@ Turn noisy test failures and intermittent CI flakes into deterministic root-caus
 ## Steps
 
 1. **Parse Reports & Gather Context**
-   - Call `parse_test_reports` (or run `node <plugin-tools>/cli.mjs reports .`) when JUnit XML, `.NET TRX`, or `go test -json` reports exist, or read the concise failing test output.
+   - Call `parse_test_reports` (`{ rootDir, reportPaths }`) (or run `node <plugin-tools>/cli.mjs reports .`) when JUnit XML, `.NET TRX`, or `go test -json` reports exist, or read the concise failing test output. Always pass `rootDir` explicitly.
    - Consult [flake-and-repro-guide.md](./references/flake-and-repro-guide.md).
 
 2. **Cluster & Classify Failures (Optionally via `failure-triage-analyst`)**

@@ -6,7 +6,7 @@
 
 ## 2. Diagnosing Intermittent Flakes
 - **Timing & Async**: replace sleeps with latches/events/polling (`Awaitility`, `eventually`, web-first Playwright assertions).
-- **Concurrency & Races**: run `go test -race -count=10`, or stress-run parallel workers (`dotnet test`, `vitest --repeat=10`). Look for unsynchronized maps, shared singletons, or unawaited background tasks.
+- **Concurrency & Races**: run `go test -race -count=10`, `./mvnw test -Dtest=ClassName#methodName` (or `@RepeatedTest(10)` in JUnit 5 / `./gradlew test --tests ...`), or stress-run parallel workers (`dotnet test`, `vitest --repeat=10`). Look for unsynchronized maps, shared singletons, or unawaited background tasks.
 - **State Leakage**: run the flaky test alone vs right after another test in the same class/suite; check static caches, environment variable mutations (`t.Setenv`), and DB rows not cleaned up on failure.
 - **Time & Locale**: test across midnight UTC vs local TZ (`-03:00`) and leap/DST boundaries with an injected fake clock.
 

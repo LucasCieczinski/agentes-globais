@@ -160,6 +160,37 @@ export async function listTables({ engine, target } = {}) {
   };
 }
 
+function extractCheckConstraints(tableSql) {
+  if (!tableSql) return [];
+  const checks = [];
+  const re = /\bCHECK\s*\(/gi;
+  let m;
+  while ((m = re.exec(tableSql)) !== null) {
+    let idx = m.index + m[0].length;
+    let depth = 1;
+    let quote = null;
+    const start = idx;
+    while (idx < tableSql.length && depth > 0) {
+      const ch = tableSql[idx];
+      if (quote) {
+        if (ch === quote) quote = null;
+      } else if (ch === "'" || ch === '"') {
+        quote = ch;
+      } else if (ch === "(") {
+        depth += 1;
+      } else if (ch === ")") {
+        depth -= 1;
+        if (depth === 0) {
+          checks.push(tableSql.slice(start, idx).trim());
+          break;
+        }
+      }
+      idx += 1;
+    }
+  }
+  return checks;
+}
+
 export async function describeTable({ engine, target, tableName } = {}) {
   const conn = resolveConnection({ engine, target });
   const { schema, table, full } = splitSchemaTable(tableName);
@@ -172,6 +203,11 @@ export async function describeTable({ engine, target, tableName } = {}) {
       if (cols.length === 0) {
         throw new Error(`Table "${table}" not found or has no columns.`);
       }
+      const metaRow = db
+        .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?")
+        .get(table);
+      const tableSql = metaRow?.sql || null;
+      const checkConstraints = extractCheckConstraints(tableSql);
       return {
         engine: "sqlite",
         table: full,
@@ -189,6 +225,8 @@ export async function describeTable({ engine, target, tableName } = {}) {
           onUpdate: fk.on_update,
           onDelete: fk.on_delete,
         })),
+        checkConstraints,
+        ...(tableSql ? { tableSql } : {}),
       };
     } finally {
       db.close();
@@ -236,12 +274,19 @@ export async function listIndexes({ engine, target, tableName } = {}) {
     try {
       const idxRows = db.prepare(`PRAGMA index_list(${quoteSqliteIdent(table)})`).all();
       const indexes = idxRows.map((idx) => {
-        const cols = db.prepare(`PRAGMA index_info(${quoteSqliteIdent(idx.name)})`).all();
+        const xCols = db
+          .prepare(`PRAGMA index_xinfo(${quoteSqliteIdent(idx.name)})`)
+          .all()
+          .filter((c) => c.key === 1);
         return {
           name: idx.name,
           unique: idx.unique === 1,
           origin: idx.origin,
-          columns: cols.map((c) => c.name),
+          columns: xCols.map((c) => c.name),
+          columnDetails: xCols.map((c) => ({
+            name: c.name,
+            direction: c.desc === 1 ? "DESC" : "ASC",
+          })),
         };
       });
       return { engine: "sqlite", table: full, indexes };

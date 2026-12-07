@@ -13,7 +13,7 @@ Evaluate an existing test suite systematically and produce an actionable hardeni
 ## Steps
 
 1. **Inventory Test Setup & Run Static F.I.R.S.T. Scan**
-   - Invoke `detect_test_setup` and `audit_test_first_smells` (or run `node <plugin-tools>/cli.mjs setup .` and `audit .`).
+   - Invoke `detect_test_setup` (`{ rootDir }`) and `audit_test_first_smells` (`{ rootDir, maxFindings }`) (or run `node <plugin-tools>/cli.mjs setup .` and `audit .`). Always pass `rootDir` explicitly.
    - Load [first-audit-rubric.md](./references/first-audit-rubric.md).
 
 2. **Inspect Flagged Tests & Critical Production Coverage**

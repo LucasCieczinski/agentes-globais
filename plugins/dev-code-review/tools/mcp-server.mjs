@@ -181,13 +181,58 @@ function handleRequest(msg) {
 
     if (method === "tools/call") {
       const toolName = msg.params?.name;
-      const toolArgs = msg.params?.arguments || {};
-      if (!toolName || !TOOLS.some((t) => t.name === toolName)) {
+      const toolDef = TOOLS.find((t) => t.name === toolName);
+      if (!toolName || !toolDef) {
         sendResult(msg.id, {
           content: [{ type: "text", text: `Unknown tool: ${String(toolName)}` }],
           isError: true,
         });
         return;
+      }
+
+      const rawArgs = msg.params?.arguments;
+      if (rawArgs !== undefined && (rawArgs === null || typeof rawArgs !== "object" || Array.isArray(rawArgs))) {
+        sendResult(msg.id, {
+          content: [{ type: "text", text: `Invalid arguments for ${toolName}: expected an object.` }],
+          isError: true,
+        });
+        return;
+      }
+      const toolArgs = rawArgs || {};
+
+      if (toolDef.inputSchema?.additionalProperties === false) {
+        const allowedKeys = new Set(Object.keys(toolDef.inputSchema.properties || {}));
+        const unknownKeys = Object.keys(toolArgs).filter((k) => !allowedKeys.has(k));
+        if (unknownKeys.length > 0) {
+          sendResult(msg.id, {
+            content: [
+              {
+                type: "text",
+                text: `Unknown argument(s) for ${toolName}: ${unknownKeys.join(", ")}. Allowed arguments: ${[...allowedKeys].join(", ") || "none"}`,
+              },
+            ],
+            isError: true,
+          });
+          return;
+        }
+      }
+
+      if (Array.isArray(toolDef.inputSchema?.required)) {
+        const missingKeys = toolDef.inputSchema.required.filter(
+          (k) => !Object.prototype.hasOwnProperty.call(toolArgs, k) || toolArgs[k] === undefined
+        );
+        if (missingKeys.length > 0) {
+          sendResult(msg.id, {
+            content: [
+              {
+                type: "text",
+                text: `Missing required argument(s) for ${toolName}: ${missingKeys.join(", ")}`,
+              },
+            ],
+            isError: true,
+          });
+          return;
+        }
       }
 
       try {

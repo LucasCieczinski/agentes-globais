@@ -46,16 +46,51 @@ function runGit(rootDir, args) {
   });
 }
 
-function inspectChangedProductionFiles(rootDir) {
+function isGitRepo(dir) {
   try {
-    runGit(rootDir, ["rev-parse", "--show-toplevel"]);
+    runGit(dir, ["rev-parse", "--show-toplevel"]);
+    return true;
   } catch {
+    return false;
+  }
+}
+
+function discoverGitRepos(rootDir, cwd) {
+  if (cwd && fs.existsSync(cwd) && isGitRepo(cwd)) {
+    return [path.resolve(cwd)];
+  }
+  if (rootDir && fs.existsSync(rootDir) && isGitRepo(rootDir)) {
+    return [path.resolve(rootDir)];
+  }
+
+  const found = [];
+  if (!rootDir || !fs.existsSync(rootDir)) return found;
+  try {
+    const entries = fs
+      .readdirSync(rootDir, { withFileTypes: true })
+      .filter((e) => e.isDirectory() && !e.name.startsWith(".") && e.name !== "node_modules")
+      .sort((a, b) => a.name.localeCompare(b.name));
+    for (const entry of entries) {
+      if (found.length >= 3) break;
+      const subDir = path.join(rootDir, entry.name);
+      if (fs.existsSync(path.join(subDir, ".git")) && isGitRepo(subDir)) {
+        found.push(subDir);
+      }
+    }
+  } catch {
+    // ignore scan errors
+  }
+  return found;
+}
+
+function inspectChangedProductionFiles(repoDir) {
+  if (!isGitRepo(repoDir)) {
     return { isGitRepo: false, prodFiles: [], changedLines: 0, criticalFiles: [] };
   }
 
   let hasHead = false;
   try {
-    runGit(rootDir, ["rev-parse", "--verify", "HEAD"]);
+    runGit(repoDir, ["rev-parse", "--verify", "HEAD"]);
     hasHead = true;
   } catch {
     hasHead = false;
@@ -66,7 +101,7 @@ function inspectChangedProductionFiles(rootDir) {
 
   try {
     const diffTarget = hasHead ? ["diff", "--numstat", "HEAD"] : ["diff", "--cached", "--numstat"];
-    const numstat = runGit(rootDir, diffTarget);
+    const numstat = runGit(repoDir, diffTarget);
     for (const line of numstat.split(/\r?\n/)) {
       if (!line.trim()) continue;
       const [insRaw, delRaw, filePath] = line.split("\t");
@@ -83,7 +118,7 @@ function inspectChangedProductionFiles(rootDir) {
   }
 
   try {
-    const untracked = runGit(rootDir, ["ls-files", "--others", "--exclude-standard"]);
+    const untracked = runGit(repoDir, ["ls-files", "--others", "--exclude-standard"]);
     for (const line of untracked.split(/\r?\n/)) {
       const norm = line.trim().replace(/\\/g, "/");
       if (!norm || TEST_FILE_REGEX.test(norm) || NON_CODE_EXT_REGEX.test(norm)) continue;
@@ -186,16 +221,32 @@ async function main() {
       process.cwd()
   );
 
-  const diffInfo = inspectChangedProductionFiles(rootDir);
-  if (!diffInfo.isGitRepo || diffInfo.prodFiles.length === 0) {
+  const repos = discoverGitRepos(rootDir, payload.cwd ? path.resolve(payload.cwd) : null);
+  if (repos.length === 0) {
+    process.stdout.write('{"decision":"allow"}\n');
+    return;
+  }
+
+  const allProdFiles = [];
+  const allCriticalFiles = [];
+  let totalChangedLines = 0;
+  for (const repoDir of repos) {
+    const info = inspectChangedProductionFiles(repoDir);
+    if (!info.isGitRepo) continue;
+    allProdFiles.push(...info.prodFiles);
+    allCriticalFiles.push(...info.criticalFiles);
+    totalChangedLines += info.changedLines;
+  }
+
+  if (allProdFiles.length === 0) {
     process.stdout.write('{"decision":"allow"}\n');
     return;
   }
 
   const isExtensive =
-    diffInfo.prodFiles.length >= EXTENSIVE_FILES_THRESHOLD ||
-    diffInfo.changedLines >= EXTENSIVE_LINES_THRESHOLD;
-  const hasCritical = diffInfo.criticalFiles.length > 0;
+    allProdFiles.length >= EXTENSIVE_FILES_THRESHOLD ||
+    totalChangedLines >= EXTENSIVE_LINES_THRESHOLD;
+  const hasCritical = allCriticalFiles.length > 0;
 
   if (!isExtensive && !hasCritical) {
     process.stdout.write('{"decision":"allow"}\n');
@@ -211,9 +262,13 @@ async function main() {
   try {
     const detectTestSetup = await loadDetectTestSetup();
     if (detectTestSetup) {
-      const setup = detectTestSetup({ rootDir });
-      if (setup.runnableCommands.length > 0) {
-        suggestedCmd = setup.runnableCommands.join(" or ");
+      const cmds = new Set();
+      for (const repoDir of repos) {
+        const setup = detectTestSetup({ rootDir: repoDir });
+        for (const cmd of setup.runnableCommands) cmds.add(cmd);
+      }
+      if (cmds.size > 0) {
+        suggestedCmd = [...cmds].join(" or ");
       }
     }
   } catch (err) {
@@ -222,11 +277,11 @@ async function main() {
 
   const reasons = [];
   if (hasCritical) {
-    reasons.push(`critical paths modified (${diffInfo.criticalFiles.slice(0, 5).join(", ")})`);
+    reasons.push(`critical paths modified (${allCriticalFiles.slice(0, 5).join(", ")})`);
   }
   if (isExtensive) {
     reasons.push(
-      `extensive changes (${diffInfo.prodFiles.length} files, ${diffInfo.changedLines} lines)`
+      `extensive changes (${allProdFiles.length} files, ${totalChangedLines} lines)`
     );
   }
 

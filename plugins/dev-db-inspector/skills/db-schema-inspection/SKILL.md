@@ -14,12 +14,12 @@ Inspect real database schemas, indexes, and execution plans safely using strict 
 
 1. **Inspect Schema & Indexes**
    - Load [query-plan-guide.md](./references/query-plan-guide.md).
-   - Run `list_tables`, `describe_table`, and `list_indexes` via `dev-db-inspector-tools` (or `node <plugin-tools>/cli.mjs tables|describe|indexes`).
-   - Review data types, foreign keys, uniqueness constraints, and existing composite indexes.
+   - Run `list_tables` (`{ engine, target }`), `describe_table` (`{ engine, target, tableName }`), and `list_indexes` (`{ engine, target, tableName }`) via `dev-db-inspector-tools` (or `node <plugin-tools>/cli.mjs tables|describe|indexes`).
+   - Review data types, foreign keys, check constraints, uniqueness constraints, and existing composite indexes.
 
 2. **Validate & Analyze Queries**
-   - Always validate custom SQL with `validate_readonly_sql` or execute via `explain_query` / `select_readonly` (strictly capped `maxRows`).
-   - Run `explain_query` on slow or suspicious queries to verify whether indexes are actually used.
+   - Always validate custom SQL with `validate_readonly_sql` (`{ sql }`), or run `node <plugin-tools>/cli.mjs validate "<sql>"` if disabled in the MCP panel (note: `explain_query` and `select_readonly` also enforce the exact same read-only SQL guard internally).
+   - Run `explain_query` (`{ engine, target, sql }`) on slow or suspicious queries and `select_readonly` (`{ engine, target, sql, maxRows }`) strictly capped.
 
 3. **Deliver Actionable Tuning Advice**
    - Optionally delegate deep analysis to `db-inspector` in `read-only` mode.
