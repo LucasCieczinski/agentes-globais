@@ -1,0 +1,22 @@
+{
+  "name": "agentes-globais",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Modular AI developer toolkit (plugins, skills, subagents, rules, hooks, and zero-dependency MCP tools) compiled for Antigravity, GitHub Copilot, Claude Code, OpenCode, and Codex.",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "validate": "node scripts/validate.mjs",
+    "test": "node --test scripts/test.mjs",
+    "sync:antigravity": "node scripts/sync.mjs --target antigravity",
+    "sync:claude": "node scripts/sync.mjs --target claude",
+    "sync:opencode": "node scripts/sync.mjs --target opencode",
+    "sync:codex": "node scripts/sync.mjs --target codex",
+    "sync:copilot": "node scripts/sync.mjs --target copilot",
+    "sync:all": "node scripts/sync.mjs --target all",
+    "sync:dry-run": "node scripts/sync.mjs --target all --dry-run"
+  }
+}

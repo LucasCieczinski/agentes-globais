@@ -1,0 +1,18 @@
+{
+  "name": "dev-code-review",
+  "displayName": "Dev Code Review & Security",
+  "version": "1.0.0",
+  "description": "Modular code review, software quality, and AppSec auditing toolkit — stack-adaptive with deep focus on enterprise backends (Java, C#/.NET, Go, PHP).",
+  "author": "Lucas Peres",
+  "suggestedPrompts": [
+    "Faça um code review completo do meu git diff atual focando em bugs, arquitetura e segurança",
+    "Audite a segurança (OWASP Top 10, auth, SQLi, segredos) das alterações ou módulo atual",
+    "Avalie a qualidade, concorrência, transações e manutenibilidade deste serviço backend"
+  ],
+  "mcpServers": {
+    "dev-code-review-tools": {
+      "command": "node",
+      "entry": "tools/mcp-server.mjs"
+    }
+  }
+}

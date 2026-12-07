@@ -1,0 +1,12 @@
+{
+  "dev-testing-critical-test-gate": {
+    "enabled": true,
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node hooks/test-gate-stop.mjs",
+        "timeout": 15
+      }
+    ]
+  }
+}

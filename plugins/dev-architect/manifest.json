@@ -1,0 +1,18 @@
+{
+  "name": "dev-architect",
+  "displayName": "Dev Architect & Design",
+  "version": "1.0.0",
+  "description": "Modular software architecture, codebase onboarding, ADR/RFC authoring, API contract design, and zero-downtime migration toolkit — stack-adaptive with enterprise backend depth (Java, C#/.NET, Go, PHP).",
+  "author": "Lucas Peres",
+  "suggestedPrompts": [
+    "Mapeie a arquitetura, módulos, endpoints e dependências deste repositório",
+    "Escreva um ADR ou RFC comparando alternativas técnicas para esta mudança",
+    "Desenhe um plano de migração zero-downtime (Expand-Contract) e evolução de contratos para esta feature"
+  ],
+  "mcpServers": {
+    "dev-architect-tools": {
+      "command": "node",
+      "entry": "tools/mcp-server.mjs"
+    }
+  }
+}

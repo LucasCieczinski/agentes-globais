@@ -1,0 +1,18 @@
+{
+  "name": "dev-openapi-diff",
+  "displayName": "OpenAPI Schema Diff Checker",
+  "version": "1.0.0",
+  "description": "Zero-dependency OpenAPI 3.x / Swagger 2.0 parser and breaking-change diff analyzer — compares API specs across files or git branches to detect contract regressions before merge.",
+  "author": "Lucas Peres",
+  "suggestedPrompts": [
+    "Compare nossa spec OpenAPI atual contra a branch main e liste todas as breaking changes",
+    "Analise duas versões do arquivo openapi.yaml e classifique mudanças breaking vs não-breaking",
+    "Audite este contrato OpenAPI verificando compatibilidade com consumidores existentes"
+  ],
+  "mcpServers": {
+    "dev-openapi-diff-tools": {
+      "command": "node",
+      "entry": "tools/mcp-server.mjs"
+    }
+  }
+}

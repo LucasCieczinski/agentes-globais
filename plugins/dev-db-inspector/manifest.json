@@ -1,0 +1,18 @@
+{
+  "name": "dev-db-inspector",
+  "displayName": "DB Inspector (Read-Only)",
+  "version": "1.0.0",
+  "description": "Read-only database schema, index, and query-plan (EXPLAIN) inspection toolkit with strict SQL safety guards — native SQLite support plus pluggable PostgreSQL, MySQL, and SQL Server CLI adapters.",
+  "author": "Lucas Peres",
+  "suggestedPrompts": [
+    "Liste as tabelas e descreva o schema e chaves estrangeiras do banco atual",
+    "Analise o plano de execução (EXPLAIN) desta consulta SQL e sugira índices seguros",
+    "Inspecione os índices existentes e execute uma consulta SELECT somente leitura com limite"
+  ],
+  "mcpServers": {
+    "dev-db-inspector-tools": {
+      "command": "node",
+      "entry": "tools/mcp-server.mjs"
+    }
+  }
+}

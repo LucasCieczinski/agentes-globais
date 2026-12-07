@@ -1,0 +1,18 @@
+{
+  "name": "dev-testing",
+  "displayName": "Dev Testing & Quality (FIRST)",
+  "version": "1.0.0",
+  "description": "Modular test engineering, test suite auditing (FIRST principles), unit/integration/functional/E2E design, and deterministic test-report & flake triage — stack-adaptive with enterprise backend focus (Java, C#/.NET, Go, PHP).",
+  "author": "Lucas Peres",
+  "suggestedPrompts": [
+    "Audite a suíte de testes deste projeto seguindo os princípios F.I.R.S.T. e aponte riscos de flakiness",
+    "Projete e gere testes unitários, de integração e E2E cobrindo os cenários críticos desta feature",
+    "Analise as falhas e relatórios de teste atuais para separar regressões reais de testes instáveis"
+  ],
+  "mcpServers": {
+    "dev-testing-tools": {
+      "command": "node",
+      "entry": "tools/mcp-server.mjs"
+    }
+  }
+}
